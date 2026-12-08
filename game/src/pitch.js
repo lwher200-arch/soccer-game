@@ -4,10 +4,10 @@ import { PITCH, GOAL_HALF, GOAL_DEPTH, W, clamp } from './config.js';
 export function makeCrowd(rng) {
   const dots = [];
   const palette = ['#f2c14e', '#e4572e', '#7fb069', '#4ea5d9', '#f6f0e6', '#c86dd7', '#ef6461', '#9bc4bc'];
-  for (let row = 0; row < 3; row++) {
-    for (let x = 24; x < W - 20; x += 17) {
-      dots.push({ x: x + rng() * 6, y: 64 + row * 13, c: palette[Math.floor(rng() * palette.length)], p: rng() * 6.28, stand: 0 });
-      dots.push({ x: x + rng() * 6, y: 706 + row * 13, c: palette[Math.floor(rng() * palette.length)], p: rng() * 6.28, stand: 1 });
+  for (let row = 0; row < 5; row++) {
+    for (let x = 20; x < W - 16; x += 13) {
+      dots.push({ x: x + rng() * 5, y: 60 + row * 11, c: palette[Math.floor(rng() * palette.length)], p: rng() * 6.28, stand: 0 });
+      dots.push({ x: x + rng() * 5, y: 702 + row * 11, c: palette[Math.floor(rng() * palette.length)], p: rng() * 6.28, stand: 1 });
     }
   }
   return dots;
@@ -15,14 +15,14 @@ export function makeCrowd(rng) {
 
 export function drawStands(ctx, state) {
   ctx.fillStyle = '#17283f';
-  ctx.fillRect(0, 54, W, 50);
-  ctx.fillRect(0, 698, W, 50);
-  const bounce = 1.5 + state.crowdExcite * 7;
+  ctx.fillRect(0, 54, W, 54);
+  ctx.fillRect(0, 696, W, 54);
+  const bounce = 1.5 + state.crowdExcite * 11;
   for (const d of state.crowd) {
-    const y = d.y + Math.abs(Math.sin(state.time * (3 + state.crowdExcite * 5) + d.p)) * -bounce;
+    const y = d.y + Math.abs(Math.sin(state.time * (3 + state.crowdExcite * 6) + d.p)) * -bounce;
     ctx.fillStyle = d.c;
     ctx.beginPath();
-    ctx.arc(d.x, y, 4.6, 0, 6.283);
+    ctx.arc(d.x, y, 5.2, 0, 6.283);
     ctx.fill();
   }
   ctx.fillStyle = 'rgba(11,21,38,0.85)';
@@ -140,7 +140,7 @@ export function drawConfetti(ctx, state) {
     ctx.rotate(p.rot);
     ctx.globalAlpha = clamp(p.life, 0, 1);
     ctx.fillStyle = p.c;
-    ctx.fillRect(-5, -2.5, 10, 5);
+    ctx.fillRect(-6, -3, 12, 6);
     ctx.restore();
   }
   ctx.globalAlpha = 1;

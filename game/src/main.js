@@ -3,20 +3,25 @@
 // Design notes for the reader:
 // - Passing builds attacks: the ball travels with lead and flight time, receivers run onto it,
 //   defenders can intercept, and three completed passes in a row earn a combo shot bonus, so
-//   organised build-up beats chasing the ball.
+//   organised build-up beats chasing the ball. Numbered markers trace the pass chain (1 -> 2 -> 3)
+//   where each pass was played, and pressing defenders carry a chevron toward the carrier.
 // - Stamina is a real resource: sprinting and pressing drain it, tired players run slower and
 //   tackle worse, and it only recovers when a player eases off.
-// - Tactics react to the score: a leading Harbour side sits deep and blocks lanes, a trailing
-//   one pushes its line up and leaves space behind, and the scoreboard says which is happening.
-// - Feedback is everywhere: the crowd bounces and throws confetti on goals, keepers dive and
-//   deflect shots, the ball arcs with a separated shadow on charged shots, and synthesized
-//   whistles, kicks, cheers and a goal horn mark every event.
+// - Tactics react to the score and say so on the pitch: corner badges read PRESS HIGH, SIT DEEP,
+//   PUSH UP or MID BLOCK as the game state changes, and the scoreboard explains the consequence.
+// - Every match sits inside a four-team mini league: three matchdays against Harbour, Verdant and
+//   Crimson (each in its own colours), the other fixture simulated at full time, a live table on
+//   the menu and full-time screens, and a champion crowned after matchday three.
+// - Feedback is everywhere: a dense crowd bounces and throws confetti on goals, keepers dive with
+//   motion lines and deflect shots, the ball arcs with a separated shadow on charged shots (the
+//   charge arc around the shooter shows the percentage), and synthesized whistles, kicks, cheers
+//   and a goal horn mark every event.
 // - A match is two 60-second halves on a 0-90' clock, with throw-ins, corners, goal kicks,
 //   free kicks with a wall, a half-time statistics break and a full-time result screen.
 import { W, H, clamp, dist } from './config.js';
 import { drawStands, drawPitch, drawConfetti, updateConfetti } from './pitch.js';
 import { drawPlayers, movePlayerToward, formationHome } from './players.js';
-import { updateBall, drawBall, drawBallTrail, drawPassGuide, settleLooseBall } from './ball.js';
+import { updateBall, drawBall, drawBallTrail, drawPassGuide, drawPassChain, settleLooseBall } from './ball.js';
 import { SoundBank } from './audio.js';
 import { InputState } from './input.js';
 import {
@@ -27,7 +32,7 @@ import {
 import { updateAI, bestPassReceiver } from './ai.js';
 import {
   drawScoreboard, drawBottomBar, drawBanner, drawCountdown, drawMenu, drawHalftime,
-  drawFulltime, drawHelp, drawPaused, MENU_BUTTONS, CONTINUE_BUTTON, AGAIN_BUTTON, pointInRect,
+  drawFulltime, drawHelp, drawPaused, drawTacticBadges, MENU_BUTTONS, CONTINUE_BUTTON, AGAIN_BUTTON, pointInRect,
 } from './hud.js';
 import { stageShot, drawShotCaption } from './shots.js';
 
@@ -202,9 +207,11 @@ function render() {
   ctx.clearRect(0, 0, W, H);
   drawStands(ctx, state);
   drawPitch(ctx, state);
+  drawTacticBadges(ctx, state);
   drawPassGuide(ctx, state);
   drawBallTrail(ctx, state);
   drawPlayers(ctx, state);
+  drawPassChain(ctx, state);
   drawBall(ctx, state);
   drawConfetti(ctx, state);
   drawScoreboard(ctx, state);
@@ -220,7 +227,7 @@ function render() {
   framesRendered += 1;
   if (state.shotMode && framesRendered >= 3) window.__shotReady = true;
   if (statusEl && framesRendered % 30 === 0) {
-    statusEl.textContent = `Ember ${state.score.red}, Harbour ${state.score.blue}, mode ${state.mode}`;
+    statusEl.textContent = `Ember ${state.score.red}, ${state.opponent ? state.opponent.name : 'Harbour'} ${state.score.blue}, mode ${state.mode}`;
   }
 }
 

@@ -1,9 +1,10 @@
-// match.js — match state and rules: possession, passing, shooting, tackling, fouls, restarts, goals, the clock and statistics.
+// match.js — match state and rules: possession, passing with a numbered combo chain, shooting, tackling, fouls, restarts, goals, the clock, statistics and the league around the match.
 import { PITCH, GOAL_HALF, HALF_SECONDS, TEAMS, DIFFICULTIES, clamp, dist, goalCenter, pitchPoint } from './config.js';
 import { createPlayers, resetKickoffPositions } from './players.js';
 import { createBall, kickBall, ballSpeed } from './ball.js';
 import { makeCrowd, spawnConfetti } from './pitch.js';
 import { makeRng, matchClockText } from './config.js';
+import { createLeague, currentOpponent, recordPlayerResult, leagueFinished, FIXTURES } from './league.js';
 
 export function createMatchState(seed) {
   const rng = makeRng(seed || 20261208);
@@ -17,10 +18,12 @@ export function createMatchState(seed) {
       blue: { shots: 0, passes: 0, fouls: 0, tackles: 0, saves: 0 },
       possRed: 0, possBlue: 0,
     },
-    combo: 0, charge: { active: false, v: 0 }, passGuide: null,
+    combo: 0, charge: { active: false, v: 0 }, passGuide: null, passChain: [],
     banner: null, restart: null, crowd: makeCrowd(rng), crowdExcite: 0,
     confetti: [], sfx: [], shotMode: null, frozen: false, lastScorer: null,
+    league: createLeague(), opponent: null, leagueRecorded: false,
   };
+  state.opponent = currentOpponent(state.league);
   resetKickoffPositions(state, 'red');
   state.mode = 'menu';
   return state;
@@ -31,12 +34,35 @@ export function ownerOf(state) { return state.ownerId === null ? null : playerBy
 export function otherTeam(team) { return team === 'red' ? 'blue' : 'red'; }
 export function difficultyOf(state) { return DIFFICULTIES[state.difficulty]; }
 
+// The blue side wears this matchday's league opponent identity (colours and name).
+export function teamFull(state, team) {
+  if (team === 'blue' && state.opponent) return state.opponent.full;
+  return TEAMS[team].full;
+}
+export function teamName(state, team) {
+  if (team === 'blue' && state.opponent) return state.opponent.name;
+  return TEAMS[team].name;
+}
+export function teamColours(state, team) {
+  if (team === 'blue' && state.opponent) return state.opponent;
+  return TEAMS[team];
+}
+
+export function resetCombo(state) {
+  state.combo = 0;
+  state.passChain = [];
+}
+
 export function showBanner(state, text, sub, seconds) {
   state.banner = { text, sub: sub || '', t: seconds || 2 };
 }
 
 export function beginMatch(state, difficulty) {
   state.difficulty = difficulty;
+  if (leagueFinished(state.league)) state.league = createLeague();
+  state.opponent = currentOpponent(state.league);
+  state.leagueRecorded = false;
+  resetCombo(state);
   state.score = { red: 0, blue: 0 };
   state.half = 1;
   state.halfTime = 0;
@@ -49,7 +75,7 @@ export function beginMatch(state, difficulty) {
   resetKickoffPositions(state, 'red');
   state.mode = 'countdown';
   state.modeTimer = 3;
-  showBanner(state, 'EMBER LEAGUE', 'First half — Ember to kick off', 2.6);
+  showBanner(state, 'EMBER LEAGUE', `Matchday ${state.league.matchday + 1} of ${FIXTURES.length} — Ember vs ${teamFull(state, 'blue')}`, 2.6);
 }
 
 export function beginSecondHalf(state) {
@@ -58,7 +84,7 @@ export function beginSecondHalf(state) {
   resetKickoffPositions(state, 'blue');
   state.mode = 'countdown';
   state.modeTimer = 2;
-  showBanner(state, 'SECOND HALF', 'Harbour to kick off', 2);
+  showBanner(state, 'SECOND HALF', `${teamFull(state, 'blue')} to kick off`, 2);
 }
 
 export function givePossession(state, player) {
@@ -83,6 +109,10 @@ export function doPass(state, passer, receiver) {
   passer.kickCd = 0.45;
   passer.facing = a;
   state.passGuide = { x1: state.ball.x, y1: state.ball.y, x2: leadX, y2: leadY, t: 1.15 };
+  if (passer.team === 'red') {
+    state.passChain.push({ x: state.ball.x, y: state.ball.y, n: state.combo + 1, t: 3.2 });
+    if (state.passChain.length > 4) state.passChain.shift();
+  }
   state.stats[passer.team].passes += 1;
   kickBall(state, Math.cos(a) * speed, Math.sin(a) * speed, 0);
   return true;
@@ -103,7 +133,7 @@ export function doShoot(state, shooter, power, aimOffset) {
   shooter.facing = a;
   state.stats[shooter.team].shots += 1;
   if (comboBonus > 0) showBanner(state, 'COMBO SHOT!', 'Three passes built the power', 1.1);
-  state.combo = 0;
+  resetCombo(state);
   kickBall(state, Math.cos(a) * speed, Math.sin(a) * speed, 170 + clamp(power, 0, 1) * 230);
   return true;
 }
@@ -118,7 +148,7 @@ export function doTackle(state, tackler) {
   const roll = state.rng();
   if (roll < chance) {
     state.stats[tackler.team].tackles += 1;
-    state.combo = 0;
+    resetCombo(state);
     givePossession(state, tackler);
     state.sfx.push('kick');
     return 'won';
@@ -154,7 +184,7 @@ export function checkPickup(state) {
       if (state.combo === 3) showBanner(state, '3-PASS COMBO', 'Shot power + — strike now!', 1.4);
     }
   } else if (wasPass) {
-    state.combo = 0;
+    resetCombo(state);
   }
   state.passTargetId = null;
   givePossession(state, best);
@@ -179,7 +209,7 @@ export function checkGoalkeeperSave(state) {
     b.vz = 70;
     state.crowdExcite = Math.max(state.crowdExcite, 0.65);
     state.sfx.push('save');
-    showBanner(state, 'SAVED!', `${TEAMS[defending].full} keeper keeps it out`, 1.2);
+    showBanner(state, 'SAVED!', `${teamFull(state, defending)} keeper keeps it out`, 1.2);
   }
 }
 
@@ -211,13 +241,13 @@ function scoreGoal(state, team) {
   state.modeTimer = 2.8;
   state.shooting = false;
   state.ownerId = null;
-  state.combo = 0;
+  resetCombo(state);
   state.crowdExcite = 1;
-  spawnConfetti(state, team === 'red' ? 90 : 30);
+  spawnConfetti(state, team === 'red' ? 150 : 40);
   const scorer = playerById(state, state.lastShooterId);
   if (scorer && scorer.team === team) scorer.celebrate = 2.6;
   state.lastScorer = scorer && scorer.team === team ? scorer : null;
-  showBanner(state, team === 'red' ? 'GOAL!' : 'HARBOUR GOAL', `${TEAMS[team].full} score — ${state.score.red}–${state.score.blue}`, 2.6);
+  showBanner(state, team === 'red' ? 'GOAL!' : `${teamName(state, 'blue')} GOAL`, `${teamFull(state, team)} score — ${state.score.red}–${state.score.blue}`, 2.6);
   state.sfx.push('whistle');
   state.sfx.push(team === 'red' ? 'cheer' : 'groan');
   if (team === 'red') state.sfx.push('horn');
@@ -231,7 +261,7 @@ export function startRestart(state, kind, team, x, y) {
   state.ball.trail.length = 0;
   state.shooting = false;
   state.passTargetId = null;
-  state.combo = 0;
+  resetCombo(state);
   const candidates = state.players.filter((p) => p.team === team && (kind === 'goalkick' ? p.role === 'GK' : p.role !== 'GK'));
   candidates.sort((a, b) => dist(a.x, a.y, x, y) - dist(b.x, b.y, x, y));
   const taker = candidates[0];
@@ -240,7 +270,7 @@ export function startRestart(state, kind, team, x, y) {
   taker.facing = TEAMS[team].attack > 0 ? 0 : Math.PI;
   givePossession(state, taker);
   const labels = { throw: 'Throw-in', corner: 'Corner', goalkick: 'Goal kick' };
-  showBanner(state, labels[kind] || 'Restart', `${TEAMS[team].full} ball`, 1.25);
+  showBanner(state, labels[kind] || 'Restart', `${teamFull(state, team)} ball`, 1.25);
   state.sfx.push('whistle');
 }
 
@@ -253,7 +283,7 @@ export function startFreekick(state, team, x, y) {
   state.ball.vx = 0; state.ball.vy = 0; state.ball.z = 0; state.ball.vz = 0;
   state.shooting = false;
   state.passTargetId = null;
-  state.combo = 0;
+  resetCombo(state);
   const taker = state.players.filter((p) => p.team === team && p.role !== 'GK')
     .sort((a, b) => dist(a.x, a.y, state.ball.x, state.ball.y) - dist(b.x, b.y, state.ball.x, state.ball.y))[0];
   taker.x = state.ball.x - TEAMS[team].attack * 18;
@@ -265,7 +295,7 @@ export function startFreekick(state, team, x, y) {
     p.x = state.ball.x + TEAMS[team].attack * 62;
     p.y = state.ball.y + (i === 0 ? -14 : 14);
   });
-  showBanner(state, 'FREE KICK', `Foul — ${TEAMS[team].full} ball, wall set`, 1.6);
+  showBanner(state, 'FREE KICK', `Foul — ${teamFull(state, team)} ball, wall set`, 1.6);
 }
 
 export function advanceMatchClock(state, dt) {
@@ -277,6 +307,8 @@ export function advanceMatchClock(state, dt) {
     state.passGuide.t -= dt;
     if (state.passGuide.t <= 0) state.passGuide = null;
   }
+  for (const point of state.passChain) point.t -= dt;
+  state.passChain = state.passChain.filter((point) => point.t > 0);
   state.crowdExcite = Math.max(0, state.crowdExcite - dt * 0.35);
   for (const p of state.players) {
     p.kickCd = Math.max(0, p.kickCd - dt);
@@ -316,8 +348,12 @@ export function advanceMatchClock(state, dt) {
     } else {
       state.mode = 'fulltime';
       state.crowdExcite = 0.8;
-      spawnConfetti(state, 70);
+      spawnConfetti(state, 110);
       state.sfx.push(state.score.red >= state.score.blue ? 'cheer' : 'groan');
+      if (!state.leagueRecorded) {
+        state.leagueRecorded = true;
+        recordPlayerResult(state.league, state.score.red, state.score.blue, state.rng);
+      }
     }
   }
 }
@@ -331,9 +367,19 @@ export function possessionPercent(state) {
 export function tacticNote(state) {
   const diff = state.score.red - state.score.blue;
   const minute = matchClockText(state);
-  if (diff > 0) return 'Harbour sit deep — work the pass combo';
-  if (diff < 0) return 'Harbour push up — space in behind!';
+  const opp = teamFull(state, 'blue');
+  if (diff > 0) return `${opp} sit deep — work the pass combo`;
+  if (diff < 0) return `${opp} push up — space in behind!`;
   return `Even at ${minute} — build through midfield`;
+}
+
+// Short tactic badges shown on the pitch: Ember press or build, the opponent's block by score.
+export function tacticBadges(state) {
+  const diff = state.score.red - state.score.blue;
+  const owner = ownerOf(state);
+  const red = state.combo >= 2 ? 'COMBO BUILD-UP' : owner && owner.team === 'blue' ? 'PRESS HIGH' : 'BUILD-UP';
+  const blue = diff > 0 ? 'SIT DEEP' : diff < 0 ? 'PUSH UP' : 'MID BLOCK';
+  return { red, blue };
 }
 
 export function kickoffPoint() { return pitchPoint(0.5, 0.5); }

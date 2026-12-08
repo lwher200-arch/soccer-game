@@ -1,4 +1,4 @@
-// ball.js — ball physics with rolling friction, shot height for the pseudo-3D arc, a fading trail, and ball drawing.
+// ball.js — ball physics with rolling friction, shot height for the pseudo-3D arc, a fat fading trail, numbered pass-chain markers, and ball drawing.
 import { clamp } from './config.js';
 
 export function createBall() {
@@ -47,21 +47,56 @@ export function drawBallTrail(ctx, state) {
   const b = state.ball;
   if (b.trail.length < 3) return;
   ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 2.5;
-  ctx.setLineDash([7, 6]);
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 4.5;
+  ctx.setLineDash([8, 6]);
   ctx.beginPath();
   ctx.moveTo(b.trail[0].x, b.trail[0].y - b.trail[0].z);
   for (const t of b.trail) ctx.lineTo(t.x, t.y - t.z);
   ctx.stroke();
   ctx.setLineDash([]);
-  for (let i = 0; i < b.trail.length; i += 3) {
+  for (let i = 0; i < b.trail.length; i += 2) {
     const t = b.trail[i];
-    ctx.globalAlpha = 0.12 + (i / b.trail.length) * 0.25;
+    ctx.globalAlpha = 0.16 + (i / b.trail.length) * 0.34;
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(t.x, t.y - t.z, 5, 0, 6.283);
+    ctx.arc(t.x, t.y - t.z, 7, 0, 6.283);
     ctx.fill();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+// Numbered markers where each pass of the current combo chain was played: 1 -> 2 -> 3.
+export function drawPassChain(ctx, state) {
+  const chain = state.passChain || [];
+  if (!chain.length) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,224,102,0.75)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([6, 6]);
+  ctx.beginPath();
+  chain.forEach((point, i) => {
+    if (i === 0) ctx.moveTo(point.x, point.y);
+    else ctx.lineTo(point.x, point.y);
+  });
+  ctx.lineTo(state.ball.x, state.ball.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  for (const point of chain) {
+    ctx.globalAlpha = clamp(point.t, 0, 1);
+    ctx.fillStyle = '#ffe066';
+    ctx.strokeStyle = '#0b1526';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(point.x, point.y - 26, 12, 0, 6.283);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0b1526';
+    ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(point.n), point.x, point.y - 25);
   }
   ctx.restore();
   ctx.globalAlpha = 1;
@@ -94,25 +129,25 @@ export function drawBall(ctx, state) {
   const b = state.ball;
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath();
-  ctx.ellipse(b.x + b.z * 0.35, b.y + 6, 9 + b.z * 0.04, 4.5, 0, 0, 6.283);
+  ctx.ellipse(b.x + b.z * 0.35, b.y + 7, 11 + b.z * 0.05, 5.5, 0, 0, 6.283);
   ctx.fill();
   const y = b.y - b.z;
   ctx.fillStyle = '#ffffff';
   ctx.strokeStyle = '#222222';
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.arc(b.x, y, 9, 0, 6.283);
+  ctx.arc(b.x, y, 11, 0, 6.283);
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#222222';
   for (let i = 0; i < 5; i++) {
     const a = b.spin + (i * 6.283) / 5;
     ctx.beginPath();
-    ctx.arc(b.x + Math.cos(a) * 5, y + Math.sin(a) * 5, 2.1, 0, 6.283);
+    ctx.arc(b.x + Math.cos(a) * 6.2, y + Math.sin(a) * 6.2, 2.6, 0, 6.283);
     ctx.fill();
   }
   ctx.beginPath();
-  ctx.arc(b.x, y, 2.4, 0, 6.283);
+  ctx.arc(b.x, y, 3, 0, 6.283);
   ctx.fill();
 }
 
