@@ -1,42 +1,81 @@
-// input.js — keyboard and mouse state: held keys, one-frame key presses, click position, and the move vector from WASD or arrows.
-export class InputState {
-  constructor(canvas) {
-    this.keys = new Set();
-    this.pressed = new Set();
-    this.mouse = { x: 0, y: 0, clicked: false };
-    window.addEventListener('keydown', (e) => {
-      const k = e.key.toLowerCase();
-      if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
-      if (!this.keys.has(k)) this.pressed.add(k);
-      this.keys.add(k);
-    });
-    window.addEventListener('keyup', (e) => { this.keys.delete(e.key.toLowerCase()); });
-    canvas.addEventListener('pointermove', (e) => {
-      const r = canvas.getBoundingClientRect();
-      this.mouse.x = ((e.clientX - r.left) / r.width) * 1280;
-      this.mouse.y = ((e.clientY - r.top) / r.height) * 800;
-    });
-    canvas.addEventListener('pointerdown', (e) => {
-      const r = canvas.getBoundingClientRect();
-      this.mouse.x = ((e.clientX - r.left) / r.width) * 1280;
-      this.mouse.y = ((e.clientY - r.top) / r.height) * 800;
-      this.mouse.clicked = true;
-    });
-  }
+// Keyboard and pointer input. Held keys give a steering direction; one-shot presses (shoot,
+// pass, start, pause) are queued as bit flags and taken once by the loop, so a press between
+// two frames is never lost and never counted twice. A click shoots toward the clicked point
+// when the controlled player has the ball, and confirms on the title / full-time screens.
 
-  down(...names) { return names.some((n) => this.keys.has(n)); }
-  wasPressed(...names) { return names.some((n) => this.pressed.has(n)); }
-  clearFrame() { this.pressed.clear(); this.mouse.clicked = false; }
+export const ACTION_CONFIRM = 1;
+export const ACTION_PAUSE = 2;
+export const ACTION_SHOOT = 4;
+export const ACTION_PASS = 8;
 
-  moveVector() {
-    let x = 0;
-    let y = 0;
-    if (this.down('a', 'arrowleft')) x -= 1;
-    if (this.down('d', 'arrowright')) x += 1;
-    if (this.down('w', 'arrowup')) y -= 1;
-    if (this.down('s', 'arrowdown')) y += 1;
-    const len = Math.sqrt(x * x + y * y);
-    if (len > 0) { x /= len; y /= len; }
-    return { x, y };
-  }
+const UP = new Set(['ArrowUp', 'KeyW']);
+const DOWN = new Set(['ArrowDown', 'KeyS']);
+const LEFT = new Set(['ArrowLeft', 'KeyA']);
+const RIGHT = new Set(['ArrowRight', 'KeyD']);
+const CONFIRM = new Set(['Enter']);
+const SHOOT = new Set(['Space']);
+const PASS = new Set(['KeyX', 'KeyK']);
+const PAUSE = new Set(['KeyP', 'Escape']);
+
+export function createInput(target) {
+  let up = false;
+  let down = false;
+  let left = false;
+  let right = false;
+  let actions = 0;
+  let click = null;
+
+  window.addEventListener('keydown', (event) => {
+    if (UP.has(event.code)) up = true;
+    else if (DOWN.has(event.code)) down = true;
+    else if (LEFT.has(event.code)) left = true;
+    else if (RIGHT.has(event.code)) right = true;
+    else if (SHOOT.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_SHOOT | ACTION_CONFIRM;
+    } else if (PASS.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_PASS;
+    } else if (CONFIRM.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_CONFIRM;
+    } else if (PAUSE.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_PAUSE;
+    } else return;
+    event.preventDefault();
+  });
+  window.addEventListener('keyup', (event) => {
+    if (UP.has(event.code)) up = false;
+    else if (DOWN.has(event.code)) down = false;
+    else if (LEFT.has(event.code)) left = false;
+    else if (RIGHT.has(event.code)) right = false;
+  });
+  // A key released while the tab is hidden never sends keyup: let go of everything on blur.
+  window.addEventListener('blur', () => {
+    up = false;
+    down = false;
+    left = false;
+    right = false;
+  });
+  target.addEventListener('pointerdown', (event) => {
+    const rect = target.getBoundingClientRect();
+    click = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    actions |= ACTION_CONFIRM;
+  });
+
+  return {
+    /** Steering direction from the held keys: mx, my each in -1..1. */
+    direction() {
+      return { mx: (right ? 1 : 0) - (left ? 1 : 0), my: (down ? 1 : 0) - (up ? 1 : 0) };
+    },
+    /** The one-shot presses since the last call, as ACTION_* flags. */
+    takeActions() {
+      const taken = actions;
+      actions = 0;
+      return taken;
+    },
+    /** The last click's position in canvas CSS pixels, or null; consumed on read. */
+    takeClick() {
+      const taken = click;
+      click = null;
+      return taken;
+    },
+  };
 }
